@@ -2110,11 +2110,14 @@ function loadedMonthYearM0(){
 }
 // Requirement for one month at a percentage: weekdays minus the holiday
 // tab's stats for that month, round-half-down (same formula as before).
-function engineRequirementForMonth(year, m0, pct){
+function weekdaysInMonth(year, m0){
   let weekdays = 0;
   const dim = new Date(year, m0+1, 0).getDate();
   for(let d=1; d<=dim; d++){ const dow = new Date(year, m0, d).getDay(); if(dow !== 0 && dow !== 6) weekdays++; }
-  return Math.ceil((weekdays - engineStatDaysInMonth(year, m0)) * pct - 0.5);
+  return weekdays;
+}
+function engineRequirementForMonth(year, m0, pct){
+  return Math.ceil((weekdaysInMonth(year, m0) - engineStatDaysInMonth(year, m0)) * pct - 0.5);
 }
 function loadedMonthStandardRequirement(){
   const { y, m0 } = loadedMonthYearM0();
@@ -2125,27 +2128,30 @@ function computeExemptRequirement(){
   return engineRequirementForMonth(y, m0, instanceConfig.reducedPct);
 }
 
-// The requirement rate for one employee. The '40' tier is 2 days a week:
-// 40% of eligible weekdays, using the same round-half-down formula as the
-// other tiers. Other regionalNeeded staff get the reduced 60%, everyone
-// else the standard 80%.
-function requirementPctFor(emp){
-  if(emp.regionalNeeded === '40') return 0.4;
-  if(emp.regionalNeeded) return instanceConfig.reducedPct;
-  return instanceConfig.standardPct;
+// The requirement for one employee in one month. The '40' tier is
+// 2 days a week: 2 days for every block of 5 weekdays in the month
+// (December 2026 has 23 weekdays -> 5 blocks -> 10 days). Statutory
+// holidays do not lower it — the 2-days-a-week cadence holds across
+// holiday weeks. Other regionalNeeded staff get the reduced 60% and
+// everyone else the standard 80%, both from eligible weekdays.
+function requirementForMonth(emp, year, m0){
+  if(emp.regionalNeeded === '40') return 2 * Math.ceil(weekdaysInMonth(year, m0) / 5);
+  if(emp.regionalNeeded) return engineRequirementForMonth(year, m0, instanceConfig.reducedPct);
+  return engineRequirementForMonth(year, m0, instanceConfig.standardPct);
 }
 function requiredForLoadedMonth(emp){
   const { y, m0 } = loadedMonthYearM0();
-  return engineRequirementForMonth(y, m0, requirementPctFor(emp));
+  return requirementForMonth(emp, y, m0);
 }
 
 // The requirement that applies to an employee this month. Historical
 // policy: before Aug 2026 the standard was 60% for everyone (no regional
 // split), so every employee gets the 60% number for those months.
-// From Aug 2026: the tiered schedule — '40' staff get 40% (2 days a week),
-// other regionalNeeded staff get the reduced 60%, otherwise the standard
-// 80%. (An earlier build hardcoded one employee to a fixed 13 here; that
-// was a frozen approximation — she now has her own 40% tier instead.)
+// From Aug 2026: the tiered schedule — '40' staff get 2 days a week
+// (2 per 5 weekdays), other regionalNeeded staff get the reduced 60%,
+// otherwise the standard 80%. (An earlier build hardcoded one employee
+// to a fixed 13 here; that was a frozen approximation — she now has
+// her own 2-days-a-week tier instead.)
 function requiredFor(e){
   if(selectedMonthKey && selectedMonthKey < '2026-08') return computeExemptRequirement();
   return requiredForLoadedMonth(e);
